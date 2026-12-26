@@ -12,6 +12,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from PIL import Image
 
 APP_TITLE = "Excel to SIT Word Generator"
 TEMPLATE_PATH = Path(__file__).parent / "template_sit.docx"
@@ -130,15 +131,13 @@ def set_cell_shading(cell, fill):
         tcPr.append(shd)
     shd.set(qn("w:fill"), fill)
 
-def set_cell_text(cell, text, bold=False, size=11):
+def set_cell_text(cell, text, bold=False, size=8):
     cell.text = ""
     p = cell.paragraphs[0]
     p.paragraph_format.space_after = Pt(0)
     run = p.add_run(clean(text))
     run.bold = bold
-    run.font.name = "FS Lola"
-    run._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), "FS Lola")
-    run.font.size = Pt(11)
+    run.font.size = Pt(size)
     cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
 
 def set_repeat_table_header(row):
@@ -169,21 +168,6 @@ def remove_table_rows(table):
     for row in list(table.rows)[1:]:
         table._tbl.remove(row._tr)
 
-def apply_word_table_style(table, shade_first_row=True):
-    """Apply FS Lola 11 pt and All Grid borders to every table."""
-    set_table_borders(table, color="000000", sz="6")
-    for row_index, row in enumerate(table.rows):
-        for cell in row.cells:
-            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
-            for paragraph in cell.paragraphs:
-                for run in paragraph.runs:
-                    run.font.name = "FS Lola"
-                    run._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), "FS Lola")
-                    run.font.size = Pt(11)
-        if shade_first_row and row_index == 0:
-            for cell in row.cells:
-                set_cell_shading(cell, "D9D9D9")
-
 def populate_test_script(doc, old_table, cases):
     # Build the requested six-column Test Script table and replace the old one.
     headers = ["No", "Features", "Test Script", "Test Type", "Expected Result", "Status"]
@@ -193,8 +177,10 @@ def populate_test_script(doc, old_table, cases):
     widths = [Cm(0.8), Cm(2.5), Cm(5.0), Cm(2.0), Cm(4.0), Cm(1.5)]
     for idx, (cell, header) in enumerate(zip(table.rows[0].cells, headers)):
         cell.width = widths[idx]
-        set_cell_text(cell, header, bold=True, size=11)
-        set_cell_shading(cell, "D9D9D9")
+        set_cell_text(cell, header, bold=True, size=8)
+        set_cell_shading(cell, "1F4E78")
+        for run in cell.paragraphs[0].runs:
+            run.font.color.rgb = __import__("docx").shared.RGBColor(255, 255, 255)
     set_repeat_table_header(table.rows[0])
 
     groups = [
@@ -209,14 +195,14 @@ def populate_test_script(doc, old_table, cases):
         merged = section.cells[0]
         for cell in section.cells[1:]:
             merged = merged.merge(cell)
-        set_cell_text(merged, "Positive Case" if label == "Positive" else "Negative Case" if label == "Negative" else "Other Case", bold=True, size=11)
+        set_cell_text(merged, "Positive Case" if label == "Positive" else "Negative Case" if label == "Negative" else "Other Case", bold=True, size=8)
         set_cell_shading(merged, "D9EAF7")
         for case in subset:
             row = table.add_row()
             values = [case["id"], case["features"], case["title"], case["test_type"], case["expected"], case["status"]]
             for idx, (cell, value) in enumerate(zip(row.cells, values)):
                 cell.width = widths[idx]
-                set_cell_text(cell, value, size=11)
+                set_cell_text(cell, value, size=8)
                 cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
 
     old_table._tbl.addprevious(table._tbl)
@@ -270,29 +256,61 @@ def add_case_appendix(doc, case, images):
     if not images:
         p.add_run(" ").font.size = Pt(8)
     else:
-        for index, blob in enumerate(images):
-            if index and index % 3 == 0:
-                p = evidence_cell.add_paragraph()
-                p.paragraph_format.space_before = Pt(2)
-                p.paragraph_format.space_after = Pt(2)
-            elif index:
-                p.add_run("  ")
-            run = p.add_run()
+        portrait_count_in_row = 0
+        current_row_has_content = False
+
+        for blob in images:
             try:
-                run.add_picture(io.BytesIO(blob), width=Cm(5))
+                with Image.open(io.BytesIO(blob)) as image:
+                    image_width, image_height = image.size
+
+                is_portrait = image_height > image_width
+
+                # Landscape: one image per row, width 12 cm.
+                if not is_portrait:
+                    p = evidence_cell.add_paragraph()
+                    p.paragraph_format.space_before = Pt(2)
+                    p.paragraph_format.space_after = Pt(4)
+                    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    p.add_run().add_picture(io.BytesIO(blob), width=Cm(12))
+                    portrait_count_in_row = 0
+                    current_row_has_content = False
+                    continue
+
+                # Portrait: height 8 cm, up to four images per row.
+                if not current_row_has_content or portrait_count_in_row >= 4:
+                    p = evidence_cell.add_paragraph()
+                    p.paragraph_format.space_before = Pt(2)
+                    p.paragraph_format.space_after = Pt(4)
+                    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    portrait_count_in_row = 0
+                    current_row_has_content = True
+                else:
+                    p.add_run("  ")
+
+                p.add_run().add_picture(io.BytesIO(blob), height=Cm(8))
+                portrait_count_in_row += 1
+
             except Exception:
-                run.add_text("[Evidence tidak dapat dibaca]")
-                run.font.name = "FS Lola"
-                run._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), "FS Lola")
-                run.font.size = Pt(11)
+                error_p = evidence_cell.add_paragraph()
+                error_p.add_run("[Evidence tidak dapat dibaca]").font.size = Pt(8)
+                portrait_count_in_row = 0
+                current_row_has_content = False
     doc.add_paragraph().paragraph_format.space_after = Pt(4)
     return table
 
-def generate_docx(template_bytes, cases, evidence_by_row):
+def generate_docx(template_bytes, cases, evidence_by_row, progress_callback=None):
+    """Generate SIT document and report progress after each major step/case."""
+    def report(percent, message):
+        if progress_callback:
+            progress_callback(percent, message)
+
+    report(3, "Membuka template Word...")
     doc = Document(io.BytesIO(template_bytes))
     if len(doc.tables) < 2:
         raise ValueError("Template SIT harus memiliki tabel metadata dan tabel Test Script.")
-    # The existing SIT template has metadata in table 0 and Test Script in table 1.
+
+    report(8, "Menyusun tabel Test Script...")
     test_table = doc.tables[1]
     populate_test_script(doc, test_table, cases)
     remove_after_second_table(doc)
@@ -309,6 +327,8 @@ def generate_docx(template_bytes, cases, evidence_by_row):
         ("Negative", [c for c in cases if "negative" in norm(c["test_type"])]),
         ("Other", [c for c in cases if "positive" not in norm(c["test_type"]) and "negative" not in norm(c["test_type"])]),
     ]
+    total_cases = max(1, sum(len(subset) for _, subset in grouped))
+    processed = 0
     for label, subset in grouped:
         if not subset:
             continue
@@ -320,10 +340,14 @@ def generate_docx(template_bytes, cases, evidence_by_row):
         rr.font.size = Pt(11)
         for case in subset:
             add_case_appendix(doc, case, evidence_by_row.get(case["excel_row"], []))
-    for table in doc.tables:
-        apply_word_table_style(table, shade_first_row=True)
+            processed += 1
+            percent = 10 + int((processed / total_cases) * 78)
+            report(percent, f"Membuat appendix {processed:,} dari {total_cases:,}: {case['title'][:70]}")
+
+    report(92, "Menyimpan dokumen Word...")
     out = io.BytesIO()
     doc.save(out)
+    report(100, "Dokumen Word selesai dibuat.")
     return out.getvalue()
 
 def main():
@@ -339,7 +363,8 @@ def main():
         - Tabel Test Script Word mengambil No, Test Case, Expected Result, Test Status, dan Keterangan dari Excel.
         - Positive Case dan Negative Case dipisahkan dengan heading.
         - Appendix berisi judul test case, Jenis Test, Status, dan evidence.
-        - Evidence ditampilkan sebagai gambar individual, maksimal **3 gambar per baris**, lebar **5 cm** per gambar.
+        - Evidence portrait ditampilkan dengan tinggi **8 cm**, maksimal **4 gambar per baris**.
+        - Evidence landscape ditampilkan dengan lebar **12 cm**, maksimal **1 gambar per baris**.
         - Template Word SIT sudah tertanam di aplikasi; tidak perlu upload file Word.
         """)
 
@@ -374,11 +399,26 @@ def main():
 
         if st.button("Generate Dokumen Word", type="primary", use_container_width=True):
             try:
-                template_bytes = TEMPLATE_PATH.read_bytes()
-                output = generate_docx(template_bytes, cases, evidence)
+                progress_bar = st.progress(0, text="Menyiapkan proses generate...")
+                progress_status = st.empty()
+
+                def update_progress(percent, message):
+                    progress_bar.progress(percent, text=f"{percent}%")
+                    progress_status.caption(message)
+
+                with st.spinner("Sedang membuat dokumen SIT Word. Jangan tutup atau refresh halaman..."):
+                    template_bytes = TEMPLATE_PATH.read_bytes()
+                    output = generate_docx(
+                        template_bytes,
+                        cases,
+                        evidence,
+                        progress_callback=update_progress,
+                    )
+
                 st.session_state["generated_docx"] = output
                 st.session_state["generated_name"] = Path(excel_file.name).stem + "_SIT.docx"
                 st.session_state["generated_signature"] = hashlib.sha256(raw + sheet.encode()).hexdigest()
+                progress_status.success("Generate selesai. Dokumen siap di-download.")
                 st.success("Dokumen Word berhasil dibuat.")
             except Exception as exc:
                 st.error(f"Gagal membuat dokumen Word: {exc}")
