@@ -367,15 +367,15 @@ def main():
 
     with st.expander("Aturan pembentukan dokumen", expanded=True):
         st.markdown("""
-        - Excel harus berformat **.xlsx** dan memiliki kolom **No, Test Case, Test Type, Expected Result, Test Status**.
-        - Evidence harus berupa gambar yang **tertanam (embedded)** di worksheet yang sama dengan test case.
+        - Excel harus berformat **.xlsx** dan memiliki kolom **No, Test Case, Test Type, Expected Result, Test Status**. [Link template Excel](https://docs.google.com/spreadsheets/d/1ei-YSF5wzKBLEL5Rh0_DLGydzNHYHg3W/edit?usp=sharing&ouid=109685485575236943778&rtpof=true&sd=true).
+        - Template Word SIT sudah ada di aplikasi; tidak perlu upload file Word, namun perlu melakukan penambahan tanda tangan agar sesuai dengan template BA. [Link template BA](https://docs.google.com/document/d/18oeVgL-ntdvvzQjp0-Dlb46jYQbG3fms/edit?usp=sharing&ouid=109685485575236943778&rtpof=true&sd=true).
+        - Evidence harus berupa gambar di worksheet yang sama dengan test case.
         - Gambar dipasangkan ke test case berdasarkan posisi/anchor baris gambar di Excel.
         - Tabel Test Script mengambil data test case dari Excel.
         - Positive Case dan Negative Case dipisahkan dengan heading.
         - Appendix berisi judul test case, Jenis Test, Status, dan evidence.
         - **Foto portrait dan persegi:** tinggi target 8 cm, maksimal 4 gambar per baris, jarak 3 spasi antar foto.
         - **Foto landscape:** lebar 12 cm, maksimal 1 gambar per baris.
-        - Template Word SIT sudah tertanam di aplikasi; tidak perlu upload file Word.
         """)
 
     excel_file = st.file_uploader("Upload Excel (.xlsx)", type=["xlsx"])
