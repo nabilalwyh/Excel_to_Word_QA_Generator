@@ -76,7 +76,6 @@ def get_cases(ws, header_row, cols):
         test_type = raw.get("test_type", "")
         if not title or norm(title) in {"positive test", "negative test", "positive case", "negative case"}:
             continue
-        # Ignore non-test rows without a type, while retaining cases whose ID is blank.
         if not test_type:
             continue
         case = {
@@ -104,8 +103,6 @@ def image_bytes(img):
 
 def extract_evidence(ws, row_to_case):
     evidence = defaultdict(list)
-    # Images are associated with the test case on their anchor row. If the
-    # anchor falls in a merged/blank row, associate with the nearest prior case.
     for img in getattr(ws, "_images", []):
         anchor = img.anchor
         row = anchor._from.row + 1
@@ -131,13 +128,15 @@ def set_cell_shading(cell, fill):
         tcPr.append(shd)
     shd.set(qn("w:fill"), fill)
 
-def set_cell_text(cell, text, bold=False, size=8):
+def set_cell_text(cell, text, bold=False, size=11):
     cell.text = ""
     p = cell.paragraphs[0]
     p.paragraph_format.space_after = Pt(0)
     run = p.add_run(clean(text))
     run.bold = bold
-    run.font.size = Pt(size)
+    run.font.name = "FS Lola"
+    run._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), "FS Lola")
+    run.font.size = Pt(11)
     cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
 
 def set_repeat_table_header(row):
@@ -147,8 +146,7 @@ def set_repeat_table_header(row):
     trPr.append(tblHeader)
 
 def set_table_borders(table, color="000000", sz="6"):
-    tbl = table._tbl
-    tblPr = tbl.tblPr
+    tblPr = table._tbl.tblPr
     borders = tblPr.first_child_found_in("w:tblBorders")
     if borders is None:
         borders = OxmlElement("w:tblBorders")
@@ -164,12 +162,21 @@ def set_table_borders(table, color="000000", sz="6"):
         element.set(qn("w:space"), "0")
         element.set(qn("w:color"), color)
 
-def remove_table_rows(table):
-    for row in list(table.rows)[1:]:
-        table._tbl.remove(row._tr)
+def apply_word_table_style(table, shade_first_row=True):
+    set_table_borders(table, color="000000", sz="6")
+    for row_index, row in enumerate(table.rows):
+        for cell in row.cells:
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+            for paragraph in cell.paragraphs:
+                for run in paragraph.runs:
+                    run.font.name = "FS Lola"
+                    run._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), "FS Lola")
+                    run.font.size = Pt(11)
+        if shade_first_row and row_index == 0:
+            for cell in row.cells:
+                set_cell_shading(cell, "D9D9D9")
 
 def populate_test_script(doc, old_table, cases):
-    # Build the requested six-column Test Script table and replace the old one.
     headers = ["No", "Features", "Test Script", "Test Type", "Expected Result", "Status"]
     table = doc.add_table(rows=1, cols=6)
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -177,12 +184,9 @@ def populate_test_script(doc, old_table, cases):
     widths = [Cm(0.8), Cm(2.5), Cm(5.0), Cm(2.0), Cm(4.0), Cm(1.5)]
     for idx, (cell, header) in enumerate(zip(table.rows[0].cells, headers)):
         cell.width = widths[idx]
-        set_cell_text(cell, header, bold=True, size=8)
-        set_cell_shading(cell, "1F4E78")
-        for run in cell.paragraphs[0].runs:
-            run.font.color.rgb = __import__("docx").shared.RGBColor(255, 255, 255)
+        set_cell_text(cell, header, bold=True, size=11)
+        set_cell_shading(cell, "D9D9D9")
     set_repeat_table_header(table.rows[0])
-
     groups = [
         ("Positive", [c for c in cases if "positive" in norm(c["test_type"])]),
         ("Negative", [c for c in cases if "negative" in norm(c["test_type"])]),
@@ -195,31 +199,25 @@ def populate_test_script(doc, old_table, cases):
         merged = section.cells[0]
         for cell in section.cells[1:]:
             merged = merged.merge(cell)
-        set_cell_text(merged, "Positive Case" if label == "Positive" else "Negative Case" if label == "Negative" else "Other Case", bold=True, size=8)
+        set_cell_text(merged, "Positive Case" if label == "Positive" else "Negative Case" if label == "Negative" else "Other Case", bold=True, size=11)
         set_cell_shading(merged, "D9EAF7")
         for case in subset:
             row = table.add_row()
             values = [case["id"], case["features"], case["title"], case["test_type"], case["expected"], case["status"]]
             for idx, (cell, value) in enumerate(zip(row.cells, values)):
                 cell.width = widths[idx]
-                set_cell_text(cell, value, size=8)
-                cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
-
+                set_cell_text(cell, value, size=11)
     old_table._tbl.addprevious(table._tbl)
     old_table._tbl.getparent().remove(old_table._tbl)
     return table
 
 def remove_after_second_table(doc):
-    # Retain metadata table and Test Script table; remove old appendix tables.
     tables = list(doc.tables)
     for table in tables[2:]:
         table._element.getparent().remove(table._element)
-    # Remove existing appendix content and keep only intro/title material before it.
     for p in list(doc.paragraphs):
         if norm(p.text) == "lampiran":
-            # Remove Lampiran heading; regenerated below.
             p._element.getparent().remove(p._element)
-    # Remove old trailing page content after the "Catatan" paragraph, if present.
     body = doc._element.body
     seen_note = False
     for child in list(body):
@@ -229,13 +227,59 @@ def remove_after_second_table(doc):
                 seen_note = True
                 continue
             if seen_note:
-                # Remove old appendix heading/blank paragraphs after note.
                 body.remove(child)
         elif child.tag == qn("w:tbl") and seen_note:
             body.remove(child)
 
+def image_dimensions(blob):
+    with Image.open(io.BytesIO(blob)) as im:
+        return im.width, im.height
+
+def add_evidence_images(evidence_cell, images):
+    """Portrait: max 4 per row, target height 8 cm. Landscape: width 12 cm, one per row."""
+    portrait_count = 0
+    current_p = evidence_cell.paragraphs[0]
+    current_p.paragraph_format.space_before = Pt(2)
+    current_p.paragraph_format.space_after = Pt(2)
+
+    for blob in images:
+        try:
+            pixel_w, pixel_h = image_dimensions(blob)
+            is_portrait = pixel_h > pixel_w
+            if is_portrait:
+                if portrait_count == 0:
+                    current_p = evidence_cell.add_paragraph() if current_p.text or current_p.runs else current_p
+                elif portrait_count % 4 == 0:
+                    current_p = evidence_cell.add_paragraph()
+                current_p.paragraph_format.space_before = Pt(2)
+                current_p.paragraph_format.space_after = Pt(2)
+
+                ratio = pixel_w / pixel_h
+                # Reserve room for four portrait images within the usable page width.
+                max_width_cm = 3.8
+                natural_width_cm = 8.0 * ratio
+                if natural_width_cm <= max_width_cm:
+                    run = current_p.add_run()
+                    run.add_picture(io.BytesIO(blob), height=Cm(8))
+                else:
+                    run = current_p.add_run()
+                    run.add_picture(io.BytesIO(blob), width=Cm(max_width_cm))
+                portrait_count += 1
+            else:
+                # Landscape images always start on a fresh paragraph and occupy their own row.
+                current_p = evidence_cell.add_paragraph()
+                current_p.paragraph_format.space_before = Pt(3)
+                current_p.paragraph_format.space_after = Pt(3)
+                run = current_p.add_run()
+                run.add_picture(io.BytesIO(blob), width=Cm(12))
+                portrait_count = 0
+        except Exception:
+            current_p = evidence_cell.add_paragraph()
+            run = current_p.add_run("[Evidence tidak dapat dibaca]")
+            run.font.name = "FS Lola"
+            run.font.size = Pt(11)
+
 def add_case_appendix(doc, case, images):
-    # A compact 4-row table mirroring the supplied SIT appendix structure.
     table = doc.add_table(rows=4, cols=2)
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
     table.autofit = False
@@ -244,73 +288,30 @@ def add_case_appendix(doc, case, images):
     set_table_borders(table)
     title_cell = table.rows[0].cells[0].merge(table.rows[0].cells[1])
     title = f'{case["id"]}. {case["title"]}' if case["id"] else case["title"]
-    set_cell_text(title_cell, title, bold=True, size=9)
+    set_cell_text(title_cell, title, bold=True, size=11)
     for row_idx, label, value in [(1, "Jenis Test", case["test_type"]), (2, "Status", case["status"])]:
-        set_cell_text(table.rows[row_idx].cells[0], label, size=9)
-        set_cell_text(table.rows[row_idx].cells[1], value, size=9)
+        set_cell_text(table.rows[row_idx].cells[0], label, size=11)
+        set_cell_text(table.rows[row_idx].cells[1], value, size=11)
     evidence_cell = table.rows[3].cells[0].merge(table.rows[3].cells[1])
     evidence_cell.text = ""
-    p = evidence_cell.paragraphs[0]
-    p.paragraph_format.space_before = Pt(2)
-    p.paragraph_format.space_after = Pt(2)
     if not images:
-        p.add_run(" ").font.size = Pt(8)
+        evidence_cell.paragraphs[0].add_run(" ")
     else:
-        portrait_count_in_row = 0
-        current_row_has_content = False
-
-        for blob in images:
-            try:
-                with Image.open(io.BytesIO(blob)) as image:
-                    image_width, image_height = image.size
-
-                is_portrait = image_height > image_width
-
-                # Landscape: one image per row, width 12 cm.
-                if not is_portrait:
-                    p = evidence_cell.add_paragraph()
-                    p.paragraph_format.space_before = Pt(2)
-                    p.paragraph_format.space_after = Pt(4)
-                    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                    p.add_run().add_picture(io.BytesIO(blob), width=Cm(12))
-                    portrait_count_in_row = 0
-                    current_row_has_content = False
-                    continue
-
-                # Portrait: height 8 cm, up to four images per row.
-                if not current_row_has_content or portrait_count_in_row >= 4:
-                    p = evidence_cell.add_paragraph()
-                    p.paragraph_format.space_before = Pt(2)
-                    p.paragraph_format.space_after = Pt(4)
-                    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                    portrait_count_in_row = 0
-                    current_row_has_content = True
-                else:
-                    p.add_run("  ")
-
-                p.add_run().add_picture(io.BytesIO(blob), height=Cm(8))
-                portrait_count_in_row += 1
-
-            except Exception:
-                error_p = evidence_cell.add_paragraph()
-                error_p.add_run("[Evidence tidak dapat dibaca]").font.size = Pt(8)
-                portrait_count_in_row = 0
-                current_row_has_content = False
+        add_evidence_images(evidence_cell, images)
     doc.add_paragraph().paragraph_format.space_after = Pt(4)
     return table
 
 def generate_docx(template_bytes, cases, evidence_by_row, progress_callback=None):
-    """Generate SIT document and report progress after each major step/case."""
     def report(percent, message):
         if progress_callback:
             progress_callback(percent, message)
 
-    report(3, "Membuka template Word...")
+    report(2, "Membuka template Word...")
     doc = Document(io.BytesIO(template_bytes))
     if len(doc.tables) < 2:
         raise ValueError("Template SIT harus memiliki tabel metadata dan tabel Test Script.")
 
-    report(8, "Menyusun tabel Test Script...")
+    report(6, "Menyusun tabel Test Script...")
     test_table = doc.tables[1]
     populate_test_script(doc, test_table, cases)
     remove_after_second_table(doc)
@@ -341,13 +342,17 @@ def generate_docx(template_bytes, cases, evidence_by_row, progress_callback=None
         for case in subset:
             add_case_appendix(doc, case, evidence_by_row.get(case["excel_row"], []))
             processed += 1
-            percent = 10 + int((processed / total_cases) * 78)
-            report(percent, f"Membuat appendix {processed:,} dari {total_cases:,}: {case['title'][:70]}")
+            pct = 8 + int((processed / total_cases) * 78)
+            report(pct, f"Membuat appendix {processed:,}/{total_cases:,}: {case['title'][:65]}")
 
-    report(92, "Menyimpan dokumen Word...")
+    report(90, "Menerapkan format tabel dan font...")
+    for table in doc.tables:
+        apply_word_table_style(table, shade_first_row=True)
+
+    report(95, "Menyimpan dokumen Word...")
     out = io.BytesIO()
     doc.save(out)
-    report(100, "Dokumen Word selesai dibuat.")
+    report(100, "Dokumen selesai dibuat dan siap di-download.")
     return out.getvalue()
 
 def main():
@@ -360,11 +365,11 @@ def main():
         - Excel harus berformat **.xlsx** dan memiliki kolom **No, Test Case, Test Type, Expected Result, Test Status**.
         - Evidence harus berupa gambar yang **tertanam (embedded)** di worksheet yang sama dengan test case.
         - Gambar dipasangkan ke test case berdasarkan posisi/anchor baris gambar di Excel.
-        - Tabel Test Script Word mengambil No, Test Case, Expected Result, Test Status, dan Keterangan dari Excel.
+        - Tabel Test Script mengambil data test case dari Excel.
         - Positive Case dan Negative Case dipisahkan dengan heading.
         - Appendix berisi judul test case, Jenis Test, Status, dan evidence.
-        - Evidence portrait ditampilkan dengan tinggi **8 cm**, maksimal **4 gambar per baris**.
-        - Evidence landscape ditampilkan dengan lebar **12 cm**, maksimal **1 gambar per baris**.
+        - **Foto portrait:** tinggi target 8 cm, maksimal 4 gambar per baris.
+        - **Foto landscape:** lebar 12 cm, maksimal 1 gambar per baris.
         - Template Word SIT sudah tertanam di aplikasi; tidak perlu upload file Word.
         """)
 
@@ -400,25 +405,19 @@ def main():
         if st.button("Generate Dokumen Word", type="primary", use_container_width=True):
             try:
                 progress_bar = st.progress(0, text="Menyiapkan proses generate...")
-                progress_status = st.empty()
-
-                def update_progress(percent, message):
-                    progress_bar.progress(percent, text=f"{percent}%")
-                    progress_status.caption(message)
-
+                progress_text = st.empty()
                 with st.spinner("Sedang membuat dokumen SIT Word. Jangan tutup atau refresh halaman..."):
+                    def update_progress(percent, message):
+                        progress_bar.progress(percent, text=f"Progress {percent}%")
+                        progress_text.caption(message)
+
                     template_bytes = TEMPLATE_PATH.read_bytes()
-                    output = generate_docx(
-                        template_bytes,
-                        cases,
-                        evidence,
-                        progress_callback=update_progress,
-                    )
+                    output = generate_docx(template_bytes, cases, evidence, progress_callback=update_progress)
 
                 st.session_state["generated_docx"] = output
                 st.session_state["generated_name"] = Path(excel_file.name).stem + "_SIT.docx"
                 st.session_state["generated_signature"] = hashlib.sha256(raw + sheet.encode()).hexdigest()
-                progress_status.success("Generate selesai. Dokumen siap di-download.")
+                progress_text.success("Generate selesai. Dokumen Word siap di-download.")
                 st.success("Dokumen Word berhasil dibuat.")
             except Exception as exc:
                 st.error(f"Gagal membuat dokumen Word: {exc}")
