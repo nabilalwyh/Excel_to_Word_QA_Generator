@@ -264,6 +264,11 @@ def add_evidence_images(evidence_cell, images):
                 else:
                     run = current_p.add_run()
                     run.add_picture(io.BytesIO(blob), width=Cm(max_width_cm))
+
+                # Add exactly three spaces between portrait evidence images
+                # when they share the same row.
+                if portrait_count % 4 != 3:
+                    current_p.add_run("   ")
                 portrait_count += 1
             else:
                 # Landscape images always start on a fresh paragraph and occupy their own row.
