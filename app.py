@@ -236,7 +236,7 @@ def image_dimensions(blob):
         return im.width, im.height
 
 def add_evidence_images(evidence_cell, images):
-    """Portrait: max 4 per row, target height 8 cm. Landscape: width 12 cm, one per row."""
+    """Portrait/square: height 8 cm, max 4 per row, 3 spaces apart. Landscape: width 12 cm, one per row."""
     portrait_count = 0
     current_p = evidence_cell.paragraphs[0]
     current_p.paragraph_format.space_before = Pt(2)
@@ -245,7 +245,7 @@ def add_evidence_images(evidence_cell, images):
     for blob in images:
         try:
             pixel_w, pixel_h = image_dimensions(blob)
-            is_portrait = pixel_h > pixel_w
+            is_portrait = pixel_h >= pixel_w
             if is_portrait:
                 if portrait_count == 0:
                     current_p = evidence_cell.add_paragraph() if current_p.text or current_p.runs else current_p
@@ -373,7 +373,7 @@ def main():
         - Tabel Test Script mengambil data test case dari Excel.
         - Positive Case dan Negative Case dipisahkan dengan heading.
         - Appendix berisi judul test case, Jenis Test, Status, dan evidence.
-        - **Foto portrait:** tinggi target 8 cm, maksimal 4 gambar per baris.
+        - **Foto portrait dan persegi:** tinggi target 8 cm, maksimal 4 gambar per baris, jarak 3 spasi antar foto.
         - **Foto landscape:** lebar 12 cm, maksimal 1 gambar per baris.
         - Template Word SIT sudah tertanam di aplikasi; tidak perlu upload file Word.
         """)
