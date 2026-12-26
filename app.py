@@ -130,13 +130,15 @@ def set_cell_shading(cell, fill):
         tcPr.append(shd)
     shd.set(qn("w:fill"), fill)
 
-def set_cell_text(cell, text, bold=False, size=8):
+def set_cell_text(cell, text, bold=False, size=11):
     cell.text = ""
     p = cell.paragraphs[0]
     p.paragraph_format.space_after = Pt(0)
     run = p.add_run(clean(text))
     run.bold = bold
-    run.font.size = Pt(size)
+    run.font.name = "FS Lola"
+    run._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), "FS Lola")
+    run.font.size = Pt(11)
     cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
 
 def set_repeat_table_header(row):
@@ -167,6 +169,21 @@ def remove_table_rows(table):
     for row in list(table.rows)[1:]:
         table._tbl.remove(row._tr)
 
+def apply_word_table_style(table, shade_first_row=True):
+    """Apply FS Lola 11 pt and All Grid borders to every table."""
+    set_table_borders(table, color="000000", sz="6")
+    for row_index, row in enumerate(table.rows):
+        for cell in row.cells:
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+            for paragraph in cell.paragraphs:
+                for run in paragraph.runs:
+                    run.font.name = "FS Lola"
+                    run._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), "FS Lola")
+                    run.font.size = Pt(11)
+        if shade_first_row and row_index == 0:
+            for cell in row.cells:
+                set_cell_shading(cell, "D9D9D9")
+
 def populate_test_script(doc, old_table, cases):
     # Build the requested six-column Test Script table and replace the old one.
     headers = ["No", "Features", "Test Script", "Test Type", "Expected Result", "Status"]
@@ -176,10 +193,8 @@ def populate_test_script(doc, old_table, cases):
     widths = [Cm(0.8), Cm(2.5), Cm(5.0), Cm(2.0), Cm(4.0), Cm(1.5)]
     for idx, (cell, header) in enumerate(zip(table.rows[0].cells, headers)):
         cell.width = widths[idx]
-        set_cell_text(cell, header, bold=True, size=8)
-        set_cell_shading(cell, "1F4E78")
-        for run in cell.paragraphs[0].runs:
-            run.font.color.rgb = __import__("docx").shared.RGBColor(255, 255, 255)
+        set_cell_text(cell, header, bold=True, size=11)
+        set_cell_shading(cell, "D9D9D9")
     set_repeat_table_header(table.rows[0])
 
     groups = [
@@ -194,14 +209,14 @@ def populate_test_script(doc, old_table, cases):
         merged = section.cells[0]
         for cell in section.cells[1:]:
             merged = merged.merge(cell)
-        set_cell_text(merged, "Positive Case" if label == "Positive" else "Negative Case" if label == "Negative" else "Other Case", bold=True, size=8)
+        set_cell_text(merged, "Positive Case" if label == "Positive" else "Negative Case" if label == "Negative" else "Other Case", bold=True, size=11)
         set_cell_shading(merged, "D9EAF7")
         for case in subset:
             row = table.add_row()
             values = [case["id"], case["features"], case["title"], case["test_type"], case["expected"], case["status"]]
             for idx, (cell, value) in enumerate(zip(row.cells, values)):
                 cell.width = widths[idx]
-                set_cell_text(cell, value, size=8)
+                set_cell_text(cell, value, size=11)
                 cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
 
     old_table._tbl.addprevious(table._tbl)
@@ -267,7 +282,9 @@ def add_case_appendix(doc, case, images):
                 run.add_picture(io.BytesIO(blob), width=Cm(5))
             except Exception:
                 run.add_text("[Evidence tidak dapat dibaca]")
-                run.font.size = Pt(8)
+                run.font.name = "FS Lola"
+                run._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), "FS Lola")
+                run.font.size = Pt(11)
     doc.add_paragraph().paragraph_format.space_after = Pt(4)
     return table
 
@@ -303,6 +320,8 @@ def generate_docx(template_bytes, cases, evidence_by_row):
         rr.font.size = Pt(11)
         for case in subset:
             add_case_appendix(doc, case, evidence_by_row.get(case["excel_row"], []))
+    for table in doc.tables:
+        apply_word_table_style(table, shade_first_row=True)
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()
